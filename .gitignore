@@ -1,0 +1,6 @@
+# Binary produced by "go build ./cmd/wthost" in the repository root.
+/wthost
+
+# Test binaries and coverage output.
+*.test
+coverage.out
