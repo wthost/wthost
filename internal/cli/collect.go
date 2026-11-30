@@ -22,13 +22,9 @@ func defaultCollectors() []collect.Collector {
 	return nil
 }
 
-func runCollect(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("collect", flag.ContinueOnError)
-	// The flag package would print both errors and help to the same stream;
-	// they are printed below instead, so that help goes to stdout.
-	flags.SetOutput(io.Discard)
+func setupCollect(flags *flag.FlagSet) runFunc {
 	var output string
-	flags.Func("o", "write the snapshot to `FILE`, readable only by its owner", func(v string) error {
+	flags.Func("o", "Write the snapshot to `FILE`, readable only by its owner", func(v string) error {
 		// An empty name usually comes from an unset shell variable. Falling
 		// back to stdout would hide that mistake.
 		if v == "" {
@@ -37,20 +33,14 @@ func runCollect(args []string, stdout, stderr io.Writer) int {
 		output = v
 		return nil
 	})
-
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			_, _ = fmt.Fprint(stdout, "Usage:\n  wthost collect [-o FILE]\n\nOptions:\n")
-			flags.SetOutput(stdout)
-			flags.PrintDefaults()
-			_, _ = fmt.Fprint(stdout, "\nWithout -o, standard output must be redirected or piped.\n")
-			return exitOK
-		}
-		_, _ = fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
-		return exitUsage
+	return func(args []string, stdout, stderr io.Writer) int {
+		return runCollect(output, args, stdout, stderr)
 	}
-	if flags.NArg() > 0 {
-		_, _ = fmt.Fprintf(stderr, "wthost: collect: unexpected argument %q\n", flags.Arg(0))
+}
+
+func runCollect(output string, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		_, _ = fmt.Fprintf(stderr, "wthost: collect: unexpected argument %q\n", args[0])
 		return exitUsage
 	}
 	if output == "" && isTerminal(stdout) {

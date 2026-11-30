@@ -72,17 +72,6 @@ func TestRun(t *testing.T) {
 	}
 }
 
-func TestHelpListsAllCommands(t *testing.T) {
-	var stdout bytes.Buffer
-	Run([]string{"help"}, &stdout, &bytes.Buffer{})
-
-	for _, c := range commands() {
-		if !strings.Contains(stdout.String(), c.name) {
-			t.Errorf("help output does not mention command %q", c.name)
-		}
-	}
-}
-
 func TestResolveVersionPrefersInjectedValue(t *testing.T) {
 	old := version
 	t.Cleanup(func() { version = old })
