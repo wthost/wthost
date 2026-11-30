@@ -1,0 +1,14 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Compromised releases are usually noticed within days.
+    cooldown:
+      default-days: 7
+    # One pull request for all updates.
+    groups:
+      actions:
+        patterns: ["*"]

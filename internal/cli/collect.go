@@ -40,21 +40,21 @@ func runCollect(args []string, stdout, stderr io.Writer) int {
 
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprint(stdout, "Usage:\n  wthost collect [-o FILE]\n\nOptions:\n")
+			_, _ = fmt.Fprint(stdout, "Usage:\n  wthost collect [-o FILE]\n\nOptions:\n")
 			flags.SetOutput(stdout)
 			flags.PrintDefaults()
-			fmt.Fprint(stdout, "\nWithout -o, standard output must be redirected or piped.\n")
+			_, _ = fmt.Fprint(stdout, "\nWithout -o, standard output must be redirected or piped.\n")
 			return exitOK
 		}
-		fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
 		return exitUsage
 	}
 	if flags.NArg() > 0 {
-		fmt.Fprintf(stderr, "wthost: collect: unexpected argument %q\n", flags.Arg(0))
+		_, _ = fmt.Fprintf(stderr, "wthost: collect: unexpected argument %q\n", flags.Arg(0))
 		return exitUsage
 	}
 	if output == "" && isTerminal(stdout) {
-		fmt.Fprintln(stderr, "wthost: collect: not writing JSON to a terminal; use -o FILE or redirect stdout")
+		_, _ = fmt.Fprintln(stderr, "wthost: collect: not writing JSON to a terminal; use -o FILE or redirect stdout")
 		return exitUsage
 	}
 
@@ -69,14 +69,14 @@ func runCollect(args []string, stdout, stderr io.Writer) int {
 			err = writeSnapshotFile(ctx, output, s)
 			if sig := stop(); sig != nil {
 				if err != nil {
-					fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
+					_, _ = fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
 				}
 				return dieFromSignal(sig)
 			}
 		}
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
 		return exitError
 	}
 	return exitOK
@@ -136,7 +136,7 @@ func interruptContext() (context.Context, func() os.Signal) {
 // was killed by the signal, so exiting normally is not enough.
 func dieFromSignal(sig os.Signal) int {
 	if s, ok := sig.(syscall.Signal); ok {
-		syscall.Kill(os.Getpid(), s)
+		_ = syscall.Kill(os.Getpid(), s)
 		// The signal may be delivered to another thread a moment later.
 		time.Sleep(time.Second)
 	}
@@ -212,18 +212,18 @@ func replaceFile(ctx context.Context, path string, s *snapshot.Snapshot) (err er
 	}
 	defer func() {
 		if err != nil {
-			os.Remove(f.Name())
+			_ = os.Remove(f.Name())
 		}
 	}()
 
 	if err := snapshot.Write(f, s); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	// Without a sync, a crash shortly after the rename could leave an empty
 	// file in place of the old one on some filesystems.
 	if err := f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
