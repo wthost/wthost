@@ -37,27 +37,27 @@ func TestInterruptContextSecondSignalKills(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ends the test if the helper cannot be stopped with SIGTERM.
-	timeout := time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() })
+	timeout := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
 	defer timeout.Stop()
 
 	lines := bufio.NewScanner(out)
 	expect := func(want string) {
 		t.Helper()
 		if !lines.Scan() || lines.Text() != want {
-			cmd.Process.Kill()
-			cmd.Wait()
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
 			t.Fatalf("helper printed %q, want %q", lines.Text(), want)
 		}
 	}
 	expect("ready")
-	cmd.Process.Signal(syscall.SIGTERM)
+	_ = cmd.Process.Signal(syscall.SIGTERM)
 	expect("canceled")
 
 	// The handler is removed shortly after the context is canceled, so the
 	// second signal may have to be repeated.
 	done := make(chan struct{})
 	go func() {
-		cmd.Wait()
+		_ = cmd.Wait()
 		close(done)
 	}()
 	tick := time.NewTicker(20 * time.Millisecond)
@@ -65,7 +65,7 @@ func TestInterruptContextSecondSignalKills(t *testing.T) {
 	for running := true; running; {
 		select {
 		case <-tick.C:
-			cmd.Process.Signal(syscall.SIGTERM)
+			_ = cmd.Process.Signal(syscall.SIGTERM)
 		case <-done:
 			running = false
 		}

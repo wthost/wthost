@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,7 @@ func TestCollectToFile(t *testing.T) {
 		if _, err := snapshot.Read(f); err != nil {
 			t.Errorf("%s: file is not a valid snapshot: %v", step, err)
 		}
-		f.Close()
+		_ = f.Close()
 		checkOnlyEntry(t, dir, "snap.json")
 	}
 }
@@ -123,7 +124,7 @@ func TestCollectToFileErrors(t *testing.T) {
 		if err := os.Chmod(dir, 0o555); err != nil {
 			t.Fatal(err)
 		}
-		defer os.Chmod(dir, 0o755)
+		defer func() { _ = os.Chmod(dir, 0o755) }()
 		checkCollectFails(t, path, "cannot create a temporary file in "+dir+": permission denied")
 	})
 
@@ -162,6 +163,36 @@ func TestInterruptedWriteKeepsExistingFile(t *testing.T) {
 	checkOnlyEntry(t, dir, "snap.json")
 }
 
+func TestFailedWriteKeepsExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "snap.json")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Data that is not valid JSON makes the write fail after the temporary
+	// file has been created.
+	s := &snapshot.Snapshot{
+		Schema: snapshot.SchemaVersion,
+		Sections: map[string]snapshot.Section{
+			"ssh": {Status: snapshot.StatusOK, Data: json.RawMessage("{")},
+		},
+	}
+	err := writeSnapshotFile(context.Background(), path, s)
+	if err == nil || !strings.Contains(err.Error(), "cannot write "+path) {
+		t.Errorf("error = %v, want it to contain %q", err, "cannot write "+path)
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "old" {
+		t.Errorf("file contains %q, want it unchanged", got)
+	}
+	checkOnlyEntry(t, dir, "snap.json")
+}
+
 func TestIsTerminal(t *testing.T) {
 	// A pseudo-terminal master is a character device that can be opened
 	// without a controlling terminal, so this also works in CI.
@@ -169,17 +200,17 @@ func TestIsTerminal(t *testing.T) {
 	if err != nil {
 		t.Skipf("no pseudo-terminal available: %v", err)
 	}
-	defer pty.Close()
+	defer func() { _ = pty.Close() }()
 	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer null.Close()
+	defer func() { _ = null.Close() }()
 	regular, err := os.Create(filepath.Join(t.TempDir(), "file"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer regular.Close()
+	defer func() { _ = regular.Close() }()
 
 	if !isTerminal(pty) {
 		t.Error("isTerminal(pseudo-terminal) = false, want true")

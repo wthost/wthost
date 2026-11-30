@@ -61,7 +61,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	fmt.Fprintf(stderr, "wthost: unknown command %q\n\n", args[0])
+	_, _ = fmt.Fprintf(stderr, "wthost: unknown command %q\n\n", args[0])
 	printUsage(stderr)
 	return exitUsage
 }
@@ -73,10 +73,10 @@ func runHelp(_ []string, stdout, _ io.Writer) int {
 
 func runVersion(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
-		fmt.Fprintln(stderr, "wthost: version takes no arguments")
+		_, _ = fmt.Fprintln(stderr, "wthost: version takes no arguments")
 		return exitUsage
 	}
-	fmt.Fprintf(stdout, "wthost %s\n", resolveVersion())
+	_, _ = fmt.Fprintf(stdout, "wthost %s\n", resolveVersion())
 	return exitOK
 }
 
@@ -97,10 +97,10 @@ func resolveVersion() string {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, "wthost documents what is on a Linux host.\n\n")
-	fmt.Fprint(w, "Usage:\n  wthost <command> [arguments]\n\n")
-	fmt.Fprint(w, "Commands:\n")
+	_, _ = fmt.Fprint(w, "wthost documents what is on a Linux host.\n\n")
+	_, _ = fmt.Fprint(w, "Usage:\n  wthost <command> [arguments]\n\n")
+	_, _ = fmt.Fprint(w, "Commands:\n")
 	for _, c := range commands() {
-		fmt.Fprintf(w, "  %-10s %s\n", c.name, c.summary)
+		_, _ = fmt.Fprintf(w, "  %-10s %s\n", c.name, c.summary)
 	}
 }
