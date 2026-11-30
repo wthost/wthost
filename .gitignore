@@ -4,3 +4,6 @@
 # Test binaries and coverage output.
 *.test
 coverage.out
+
+# Snapshots describe real hosts. Only the name used in the README is covered.
+/snap*.json
