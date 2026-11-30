@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,6 +151,36 @@ func TestInterruptedWriteKeepsExistingFile(t *testing.T) {
 	err := writeSnapshotFile(ctx, path, &snapshot.Snapshot{Schema: snapshot.SchemaVersion})
 	if err == nil || !strings.Contains(err.Error(), "interrupted") {
 		t.Errorf("error = %v, want it to contain %q", err, "interrupted")
+	}
+
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "old" {
+		t.Errorf("file contains %q, want it unchanged", got)
+	}
+	checkOnlyEntry(t, dir, "snap.json")
+}
+
+func TestFailedWriteKeepsExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "snap.json")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Data that is not valid JSON makes the write fail after the temporary
+	// file has been created.
+	s := &snapshot.Snapshot{
+		Schema: snapshot.SchemaVersion,
+		Sections: map[string]snapshot.Section{
+			"ssh": {Status: snapshot.StatusOK, Data: json.RawMessage("{")},
+		},
+	}
+	err := writeSnapshotFile(context.Background(), path, s)
+	if err == nil || !strings.Contains(err.Error(), "cannot write "+path) {
+		t.Errorf("error = %v, want it to contain %q", err, "cannot write "+path)
 	}
 
 	got, err := os.ReadFile(path)
