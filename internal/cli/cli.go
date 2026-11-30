@@ -10,10 +10,12 @@ import (
 
 // Exit codes. Exit code 1 is deliberately left unused here so that commands
 // can use it for a meaningful non-error result (for example "differences
-// found"), keeping it distinct from a usage error.
+// found"), keeping it distinct from an error. Usage errors and runtime errors
+// share code 2, as in grep and diff.
 const (
 	exitOK    = 0
 	exitUsage = 2
+	exitError = 2
 )
 
 // version is injected at build time for release binaries:
@@ -34,6 +36,7 @@ type command struct {
 // initialization cycle.
 func commands() []command {
 	return []command{
+		{name: "collect", summary: "Collect a snapshot of this host as JSON", run: runCollect},
 		{name: "help", summary: "Show this help", run: runHelp},
 		{name: "version", summary: "Print the wthost version", run: runVersion},
 	}
@@ -78,9 +81,9 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 }
 
 // resolveVersion prefers the version injected at build time. Without it, it
-// falls back to the module version recorded by the Go toolchain, which is set
-// when the binary was installed with "go install ...@vX.Y.Z". Local builds
-// from a checkout report "dev".
+// falls back to the module version recorded by the Go toolchain: the release
+// when installed with "go install ...@vX.Y.Z", or a version derived from the
+// commit when built in a git checkout. Builds without either report "dev".
 func resolveVersion() string {
 	if version != "" {
 		return version
