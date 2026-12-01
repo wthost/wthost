@@ -51,7 +51,10 @@ func commands() []command {
 			arguments: "[-o FILE]",
 			summary:   "Collect a snapshot of this host as JSON",
 			details: "Without -o, the snapshot goes to standard output, which must be redirected\n" +
-				"or piped. Sections that need more privileges are marked as skipped.",
+				"or piped. Sections that cannot be collected, for example because they need\n" +
+				"more privileges, are reported on standard error and marked in the snapshot.\n" +
+				"Warnings about facts that could not be read are counted there too. Neither\n" +
+				"changes the exit code.",
 			setup: setupCollect,
 		},
 		{

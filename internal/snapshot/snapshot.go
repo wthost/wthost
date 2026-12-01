@@ -57,9 +57,11 @@ type Snapshot struct {
 // type of every collector. Each collector package defines its own data type,
 // and consumers decode Data into that type.
 type Section struct {
-	Status Status          `json:"status"`
-	Reason string          `json:"reason,omitempty"`
-	Data   json.RawMessage `json:"data,omitempty"`
+	Status Status `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	// Warnings tells which details may be missing from Data, and why.
+	Warnings []string        `json:"warnings,omitempty"`
+	Data     json.RawMessage `json:"data,omitempty"`
 }
 
 // Write encodes s as indented JSON followed by a newline.

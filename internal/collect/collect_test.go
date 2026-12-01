@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,8 +21,25 @@ type fake struct {
 	collect func() (any, error)
 }
 
-func (f fake) Name() string                         { return f.name }
-func (f fake) Collect(context.Context) (any, error) { return f.collect() }
+func (f fake) Name() string { return f.name }
+
+func (f fake) Collect(context.Context) (Result, error) {
+	data, err := f.collect()
+	return Result{Data: data}, err
+}
+
+// fakeWithWarnings is a Collector that returns its fields.
+type fakeWithWarnings struct {
+	name     string
+	warnings []string
+	err      error
+}
+
+func (f fakeWithWarnings) Name() string { return f.name }
+
+func (f fakeWithWarnings) Collect(context.Context) (Result, error) {
+	return Result{Data: true, Warnings: f.warnings}, f.err
+}
 
 func TestRunMapsOutcomesToSections(t *testing.T) {
 	permission := &fs.PathError{Op: "open", Path: "/etc/shadow", Err: fs.ErrPermission}
@@ -118,6 +136,31 @@ func TestRunMapsOutcomesToSections(t *testing.T) {
 				t.Errorf("next collector status = %q, want %q", after.Status, snapshot.StatusOK)
 			}
 		})
+	}
+}
+
+func TestRunKeepsWarnings(t *testing.T) {
+	want := []string{"a", "b"}
+	s, err := Run(context.Background(), "test", []Collector{
+		fakeWithWarnings{"ok", want, nil},
+		fakeWithWarnings{"failed", want, errors.New("boom")},
+		fakeWithWarnings{"none", nil, nil},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, name := range []string{"ok", "failed"} {
+		if got := s.Sections[name].Warnings; !slices.Equal(got, want) {
+			t.Errorf("warnings of %q = %q, want %q", name, got, want)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := snapshot.Write(&buf, s); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if got := strings.Count(buf.String(), `"warnings"`); got != 2 {
+		t.Errorf("snapshot has %d lists of warnings, want 2:\n%s", got, buf.String())
 	}
 }
 
