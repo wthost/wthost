@@ -7,19 +7,28 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/wthost/wthost/internal/collect"
+	"github.com/wthost/wthost/internal/collect/system"
 	"github.com/wthost/wthost/internal/snapshot"
 )
 
 // defaultCollectors returns the collectors that make up a full snapshot.
 func defaultCollectors() []collect.Collector {
-	return nil
+	return []collect.Collector{
+		system.New(os.DirFS("/")),
+	}
 }
 
 func setupCollect(flags *flag.FlagSet) runFunc {
@@ -34,11 +43,11 @@ func setupCollect(flags *flag.FlagSet) runFunc {
 		return nil
 	})
 	return func(args []string, stdout, stderr io.Writer) int {
-		return runCollect(output, args, stdout, stderr)
+		return runCollect(defaultCollectors(), output, args, stdout, stderr)
 	}
 }
 
-func runCollect(output string, args []string, stdout, stderr io.Writer) int {
+func runCollect(collectors []collect.Collector, output string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		_, _ = fmt.Fprintf(stderr, "wthost: collect: unexpected argument %q\n", args[0])
 		return exitUsage
@@ -48,7 +57,7 @@ func runCollect(output string, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	s, err := collect.Run(context.Background(), resolveVersion(), defaultCollectors())
+	s, err := collect.Run(context.Background(), resolveVersion(), collectors)
 	if err == nil {
 		if output == "" {
 			err = snapshot.Write(stdout, s)
@@ -64,12 +73,61 @@ func runCollect(output string, args []string, stdout, stderr io.Writer) int {
 				return dieFromSignal(sig)
 			}
 		}
+		// This comes after the write, since printing to a closed pipe kills
+		// the process.
+		reportIncomplete(stderr, s)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "wthost: collect: %v\n", err)
 		return exitError
 	}
+	reportWarnings(stderr, s)
 	return exitOK
+}
+
+// reportIncomplete prints the sections that could not be collected, which do
+// not affect the exit code.
+func reportIncomplete(stderr io.Writer, s *snapshot.Snapshot) {
+	for _, name := range slices.Sorted(maps.Keys(s.Sections)) {
+		if section := s.Sections[name]; section.Status != snapshot.StatusOK {
+			_, _ = fmt.Fprintf(stderr, "wthost: collect: %s: %s: %s\n", name, section.Status, printable(section.Reason))
+		}
+	}
+}
+
+// printable returns s unchanged if it is safe to print on a terminal, and
+// quoted and escaped otherwise. Parts of s may come from files that are not
+// under the control of the user.
+func printable(s string) string {
+	for _, r := range s {
+		if r == utf8.RuneError || !unicode.IsPrint(r) {
+			return strconv.Quote(s)
+		}
+	}
+	return s
+}
+
+// reportWarnings prints how many warnings the sections contain, so that the
+// user knows about them without opening the snapshot.
+func reportWarnings(stderr io.Writer, s *snapshot.Snapshot) {
+	count := 0
+	var sections []string
+	for _, name := range slices.Sorted(maps.Keys(s.Sections)) {
+		if n := len(s.Sections[name].Warnings); n > 0 {
+			count += n
+			sections = append(sections, name)
+		}
+	}
+	if count == 0 {
+		return
+	}
+
+	noun := "warnings"
+	if count == 1 {
+		noun = "warning"
+	}
+	_, _ = fmt.Fprintf(stderr, "wthost: collect: snapshot written with %d %s, see \"warnings\" in: %s\n",
+		count, noun, strings.Join(sections, ", "))
 }
 
 // interruptContext returns a context that is canceled by the first signal

@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/wthost/wthost/internal/collect"
 	"github.com/wthost/wthost/internal/snapshot"
 )
 
@@ -40,12 +43,185 @@ func TestCollectArguments(t *testing.T) {
 
 func TestCollectToStdout(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"collect"}, &stdout, &stderr); code != exitOK {
+	collectors := []collect.Collector{fakeCollector{name: "system"}}
+	if code := runCollect(collectors, "", nil, &stdout, &stderr); code != exitOK {
 		t.Fatalf("exit code = %d, want %d; stderr: %s", code, exitOK, stderr.String())
 	}
 	checkStream(t, "stderr", stderr.String(), "")
 	if _, err := snapshot.Read(&stdout); err != nil {
 		t.Errorf("stdout is not a valid snapshot: %v", err)
+	}
+}
+
+func TestCollectedSections(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"collect"}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code = %d, want %d; stderr: %s", code, exitOK, stderr.String())
+	}
+	s, err := snapshot.Read(&stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"system"} {
+		if status := s.Sections[name].Status; status != snapshot.StatusOK {
+			t.Errorf("status of section %q = %q, want %q", name, status, snapshot.StatusOK)
+		}
+	}
+}
+
+// fakeCollector collects a section with the given name, or fails with err.
+type fakeCollector struct {
+	name     string
+	warnings []string
+	err      error
+}
+
+func (c fakeCollector) Name() string { return c.name }
+
+func (c fakeCollector) Collect(context.Context) (collect.Result, error) {
+	return collect.Result{Data: struct{}{}, Warnings: c.warnings}, c.err
+}
+
+func TestIncompleteSections(t *testing.T) {
+	collectors := []collect.Collector{
+		fakeCollector{name: "users", err: collect.Skip("run as root")},
+		fakeCollector{name: "system"},
+		fakeCollector{name: "ssh", err: errors.New("bad config")},
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runCollect(collectors, "", nil, &stdout, &stderr); code != exitOK {
+		t.Errorf("exit code = %d, want %d", code, exitOK)
+	}
+	if _, err := snapshot.Read(&stdout); err != nil {
+		t.Errorf("stdout is not a valid snapshot: %v", err)
+	}
+	want := "wthost: collect: ssh: error: bad config\nwthost: collect: users: skipped: run as root\n"
+	if got := stderr.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
+// writerFunc is an io.Writer made from a function.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// TestReportsComeAfterWriting checks that the snapshot is written before
+// anything is printed. Printing to a closed pipe kills the process.
+func TestReportsComeAfterWriting(t *testing.T) {
+	collectors := []collect.Collector{
+		fakeCollector{name: "ssh", err: errors.New("bad config")},
+		fakeCollector{name: "system", warnings: []string{"a"}},
+	}
+	path := filepath.Join(t.TempDir(), "snap.json")
+	printed := 0
+	stderr := writerFunc(func(p []byte) (int, error) {
+		printed++
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%q was printed before the snapshot was written", p)
+		}
+		return len(p), nil
+	})
+	if code := runCollect(collectors, path, nil, io.Discard, stderr); code != exitOK {
+		t.Errorf("exit code = %d, want %d", code, exitOK)
+	}
+	if printed != 2 {
+		t.Errorf("%d messages were printed, want 2", printed)
+	}
+}
+
+func TestReasonsAreEscaped(t *testing.T) {
+	tests := []struct {
+		reason string
+		want   string
+	}{
+		{`cannot read "/etc/ssh": größe`, `cannot read "/etc/ssh": größe`},
+		{"first\nsecond", `"first\nsecond"`},
+		{"\x1b[2Jcleared", `"\x1b[2Jcleared"`},
+		{"invalid \xff byte", `"invalid \xff byte"`},
+	}
+	for _, tt := range tests {
+		collectors := []collect.Collector{fakeCollector{name: "ssh", err: errors.New(tt.reason)}}
+		var stderr bytes.Buffer
+		if code := runCollect(collectors, "", nil, io.Discard, &stderr); code != exitOK {
+			t.Errorf("exit code = %d, want %d", code, exitOK)
+		}
+		if got, want := stderr.String(), "wthost: collect: ssh: error: "+tt.want+"\n"; got != want {
+			t.Errorf("stderr = %q, want %q", got, want)
+		}
+	}
+}
+
+// TestIncompleteSectionsOnFailure checks that incomplete sections are reported
+// even if the snapshot cannot be written.
+func TestIncompleteSectionsOnFailure(t *testing.T) {
+	collectors := []collect.Collector{fakeCollector{name: "ssh", err: errors.New("bad config")}}
+	var stderr bytes.Buffer
+	if code := runCollect(collectors, t.TempDir(), nil, io.Discard, &stderr); code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+	checkStream(t, "stderr", stderr.String(), "ssh: error: bad config")
+}
+
+func TestWarningSummary(t *testing.T) {
+	tests := []struct {
+		name       string
+		collectors []collect.Collector
+		want       string
+	}{
+		{"none", []collect.Collector{fakeCollector{name: "system"}}, ""},
+		{
+			"one",
+			[]collect.Collector{fakeCollector{name: "system", warnings: []string{"a"}}},
+			"wthost: collect: snapshot written with 1 warning, see \"warnings\" in: system\n",
+		},
+		{
+			"several sections",
+			[]collect.Collector{
+				fakeCollector{name: "users", warnings: []string{"a", "b"}},
+				fakeCollector{name: "ports"},
+				fakeCollector{name: "ssh", warnings: []string{"c"}},
+			},
+			"wthost: collect: snapshot written with 3 warnings, see \"warnings\" in: ssh, users\n",
+		},
+		{
+			"after incomplete sections",
+			[]collect.Collector{
+				fakeCollector{name: "system", warnings: []string{"a"}},
+				fakeCollector{name: "users", err: collect.Skip("run as root")},
+			},
+			"wthost: collect: users: skipped: run as root\n" +
+				"wthost: collect: snapshot written with 1 warning, see \"warnings\" in: system\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "snap.json")
+			for _, output := range []string{"", path} {
+				var stdout, stderr bytes.Buffer
+				if code := runCollect(tt.collectors, output, nil, &stdout, &stderr); code != exitOK {
+					t.Errorf("exit code = %d, want %d", code, exitOK)
+				}
+				if got := stderr.String(); got != tt.want {
+					t.Errorf("stderr = %q, want %q", got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+// TestNoWarningSummaryOnFailure checks that no snapshot is said to be written
+// when it was not.
+func TestNoWarningSummaryOnFailure(t *testing.T) {
+	collectors := []collect.Collector{
+		fakeCollector{name: "system", warnings: []string{"a"}},
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runCollect(collectors, t.TempDir(), nil, &stdout, &stderr); code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+	if got := stderr.String(); strings.Contains(got, "warning") {
+		t.Errorf("stderr = %q, want no warning summary", got)
 	}
 }
 

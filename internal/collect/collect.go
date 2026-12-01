@@ -17,12 +17,22 @@ import (
 type Collector interface {
 	// Name is the key of the section in the snapshot. It must be unique.
 	Name() string
-	// Collect returns the section data, which must be encodable as JSON and
-	// must not be nil. A collector that finds nothing returns an empty value.
+	// Collect gathers the section.
 	//
 	// An error made with Skip, or one that wraps fs.ErrPermission, marks the
 	// section as skipped. Any other error marks it as failed.
-	Collect(ctx context.Context) (any, error)
+	Collect(ctx context.Context) (Result, error)
+}
+
+// Result is what a collector gathered.
+type Result struct {
+	// Data must be encodable as JSON and must not be nil. A collector that
+	// finds nothing returns an empty value.
+	Data any
+	// Warnings lists problems that did not prevent the rest of the section
+	// from being collected. They are kept even if Collect also
+	// returns an error.
+	Warnings []string
 }
 
 // SkipError reports that a section could not be collected for an expected
@@ -86,16 +96,18 @@ func runOne(ctx context.Context, c Collector) (section snapshot.Section) {
 		}
 	}()
 
-	data, err := c.Collect(ctx)
-	if err != nil {
-		return failedSection(err, os.Geteuid())
+	result, err := c.Collect(ctx)
+	var raw json.RawMessage
+	if err == nil {
+		raw, err = encodeData(result.Data)
 	}
-
-	raw, err := encodeData(data)
 	if err != nil {
-		return failedSection(err, os.Geteuid())
+		section = failedSection(err, os.Geteuid())
+	} else {
+		section = snapshot.Section{Status: snapshot.StatusOK, Data: raw}
 	}
-	return snapshot.Section{Status: snapshot.StatusOK, Data: raw}
+	section.Warnings = result.Warnings
+	return section
 }
 
 // encodeData encodes section data without escaping HTML characters, since

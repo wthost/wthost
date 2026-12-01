@@ -6,9 +6,10 @@ firewall allows, which process listens on which port, which services and cron
 jobs exist. It turns all of that into a readable report, and shows what
 changed between two points in time.
 
-> **Status:** early development. `wthost collect` writes a snapshot, but no
-> collectors exist yet, so it has no sections. The planned feature set is
-> listed so you know where the project is heading.
+> **Status:** early development. `wthost collect` writes a snapshot that so far
+> only describes the system itself (OS, kernel, boot time, timezone, CPU and
+> memory). The planned feature set is listed so you know where the project is
+> heading.
 
 ## Planned features
 
@@ -43,6 +44,11 @@ with `sudo`, the file belongs to root, even if it replaces a file owned by you.
 Without `-o` the snapshot goes to standard output, which must be redirected or
 piped: `wthost` does not print JSON to a terminal. With `> snap.json` your
 shell's umask decides the file mode.
+
+Sections that cannot be collected are reported on standard error and marked in
+the snapshot. If single facts could not be read, the section lists the reasons
+under `warnings`, and their number is printed at the end. In both cases the exit
+code stays 0.
 
 ## Building from source
 
