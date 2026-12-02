@@ -62,7 +62,7 @@ func TestCollectedSections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"system"} {
+	for _, name := range []string{"system", "users"} {
 		if status := s.Sections[name].Status; status != snapshot.StatusOK {
 			t.Errorf("status of section %q = %q, want %q", name, status, snapshot.StatusOK)
 		}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/wthost/wthost/internal/collect"
 	"github.com/wthost/wthost/internal/collect/system"
+	"github.com/wthost/wthost/internal/collect/users"
 	"github.com/wthost/wthost/internal/snapshot"
 )
 
@@ -28,6 +29,7 @@ import (
 func defaultCollectors() []collect.Collector {
 	return []collect.Collector{
 		system.New(os.DirFS("/")),
+		users.New(os.DirFS("/")),
 	}
 }
 
