@@ -111,7 +111,7 @@ func (c *Collector) Collect(context.Context) (collect.Result, error) {
 func (c *Collector) readFile(name string) (string, error) {
 	content, err := fs.ReadFile(c.fsys, name)
 	if err != nil {
-		return "", pathError(name, err)
+		return "", collect.PathError(name, err)
 	}
 	return string(content), nil
 }
@@ -124,19 +124,9 @@ func (c *Collector) readValue(name string) (string, error) {
 	}
 	value := strings.TrimSpace(content)
 	if value == "" {
-		return "", pathError(name, errors.New("file is empty"))
+		return "", collect.PathError(name, errors.New("file is empty"))
 	}
 	return value, nil
-}
-
-// pathError prefixes err with the full path of name, in place of the path
-// that the error may already have.
-func pathError(name string, err error) error {
-	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
-		err = pathErr.Err
-	}
-	return fmt.Errorf("/%s: %w", name, err)
 }
 
 // readOS reads the os-release file, which is in /usr/lib if the administrator
@@ -177,7 +167,7 @@ func (c *Collector) readOS() (_ *OS, invalidLines []error, _ error) {
 		info.Name = values["NAME"]
 	}
 	if info.ID == "" && info.Name == "" {
-		return nil, invalidLines, pathError(name, errors.New("no ID or name"))
+		return nil, invalidLines, collect.PathError(name, errors.New("no ID or name"))
 	}
 	return &info, invalidLines, nil
 }
@@ -222,12 +212,12 @@ func (c *Collector) readBootTime() (*time.Time, error) {
 		value = strings.TrimSpace(value)
 		seconds, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
-			return nil, pathError(name, fmt.Errorf("invalid btime %q", value))
+			return nil, collect.PathError(name, fmt.Errorf("invalid btime %q", value))
 		}
 		bootTime := time.Unix(seconds, 0).UTC()
 		return &bootTime, nil
 	}
-	return nil, pathError(name, errors.New("no btime"))
+	return nil, collect.PathError(name, errors.New("no btime"))
 }
 
 // readTimezone returns the name of the time zone, which only the target of the
@@ -239,18 +229,18 @@ func (c *Collector) readTimezone() (string, error) {
 		return "UTC", nil
 	}
 	if err != nil {
-		return "", pathError(name, err)
+		return "", collect.PathError(name, err)
 	}
 	if info.Mode()&fs.ModeSymlink == 0 {
-		return "", pathError(name, errors.New("not a symbolic link, so the name of the time zone is unknown"))
+		return "", collect.PathError(name, errors.New("not a symbolic link, so the name of the time zone is unknown"))
 	}
 	target, err := fs.ReadLink(c.fsys, name)
 	if err != nil {
-		return "", pathError(name, err)
+		return "", collect.PathError(name, err)
 	}
 	_, zone, _ := strings.Cut(target, "/zoneinfo/")
 	if zone == "" {
-		return "", pathError(name, fmt.Errorf("unexpected link target %q", target))
+		return "", collect.PathError(name, fmt.Errorf("unexpected link target %q", target))
 	}
 	file := strings.TrimPrefix(target, "/")
 	if !path.IsAbs(target) {
@@ -258,7 +248,7 @@ func (c *Collector) readTimezone() (string, error) {
 	}
 	// The C library falls back to UTC if the target is missing.
 	if _, err := fs.Stat(c.fsys, file); errors.Is(err, fs.ErrNotExist) {
-		return "", pathError(name, fmt.Errorf("link target %q does not exist", target))
+		return "", collect.PathError(name, fmt.Errorf("link target %q does not exist", target))
 	}
 	return zone, nil
 }
@@ -280,7 +270,7 @@ func (c *Collector) readCPU() (*CPU, error) {
 		}
 	}
 	if cpu.Count == 0 {
-		return nil, pathError(name, errors.New("no processors"))
+		return nil, collect.PathError(name, errors.New("no processors"))
 	}
 	return &cpu, nil
 }
@@ -298,11 +288,11 @@ func (c *Collector) readMemory() (*Memory, error) {
 	}
 	total, err := kilobytes(values, "MemTotal")
 	if err != nil {
-		return nil, pathError(name, err)
+		return nil, collect.PathError(name, err)
 	}
 	swap, err := kilobytes(values, "SwapTotal")
 	if err != nil {
-		return nil, pathError(name, err)
+		return nil, collect.PathError(name, err)
 	}
 	return &Memory{TotalBytes: total, SwapBytes: swap}, nil
 }

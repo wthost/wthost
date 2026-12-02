@@ -48,6 +48,17 @@ func Skip(reason string) error {
 	return &SkipError{Reason: reason}
 }
 
+// PathError prefixes err with the full path of name, a file name relative to
+// the root directory as used by the fs package, in place of the path that
+// the error may already have.
+func PathError(name string, err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	return fmt.Errorf("/%s: %w", name, err)
+}
+
 // Run runs the collectors one after another and returns the snapshot.
 //
 // A collector that fails only affects its own section. Run itself returns an
