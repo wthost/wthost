@@ -67,6 +67,10 @@ func TestCollectedSections(t *testing.T) {
 			t.Errorf("status of section %q = %q, want %q", name, status, snapshot.StatusOK)
 		}
 	}
+	// Without root, /etc/sudoers cannot be read and the section is skipped.
+	if _, ok := s.Sections["sudo"]; !ok {
+		t.Error(`no section "sudo"`)
+	}
 }
 
 // fakeCollector collects a section with the given name, or fails with err.

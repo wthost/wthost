@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wthost/wthost/internal/collect"
+	"github.com/wthost/wthost/internal/collect/sudo"
 	"github.com/wthost/wthost/internal/collect/system"
 	"github.com/wthost/wthost/internal/collect/users"
 	"github.com/wthost/wthost/internal/snapshot"
@@ -30,6 +31,7 @@ func defaultCollectors() []collect.Collector {
 	return []collect.Collector{
 		system.New(os.DirFS("/")),
 		users.New(os.DirFS("/")),
+		sudo.New(os.DirFS("/")),
 	}
 }
 
